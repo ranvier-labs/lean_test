@@ -6,11 +6,10 @@ A Rust-inspired test framework for Lean4.
 
 ## Features
 
-- `@[test]` attribute to mark test functions
-- `@[test_ignore]` for tests to skip by default
-- `@[test_should_error]` for tests expected to fail
+- `@[test ...]` parametric attribute with optional CI cadence (`fast`, `pr`, `nightly`, `manual`), named `suite`, `tag`/`tags`, `serial`, `ignore`, `should_error`, `error := "..."`, `name := "..."`, and `timeout := <ms>`
+- Legacy `@[test_ignore]`, `@[test_should_error]`, and `@[test_serial]` attributes
 - Assertion helpers: `assertTrue`, `assertEqual`, `assertThrows`, etc.
-- Test runner with filtering, fail-fast, and optional parallel execution
+- Built-in CLI driver (`LeanTest.runCli`) with hierarchical `--cadence`, `--suite`, `--tag`/`--exclude-tag`, `--filter`/`--skip`, `--shard K/N`, `--list`, `--fail-fast`, `-j N` parallel execution with automatic `serial` drain, empty-selection exit-code-`2` guard, `--verify-failure-exit` sentinel, and `--junit` / `--json` reports
 - Integration with `lake test`
 
 ## Installation
@@ -49,7 +48,15 @@ def testExpectedError : IO Unit := do
 
 ### Creating a Test Driver
 
-Create a `TestDriver.lean` and example is provided in the repo root.
+Create a 4-line `TestDriver.lean` using `LeanTest.runCli`:
+
+```lean
+import LeanTest
+import Test.Basic
+
+unsafe def main (args : List String) : IO UInt32 :=
+  LeanTest.runCli #[`Test.Basic] args
+```
 
 Add to your `lakefile.lean`:
 
@@ -63,19 +70,22 @@ lean_exe test where
 ### Running Tests
 
 ```bash
-lake test                     # Run all tests
-lake test -- --filter foo     # Run tests matching "foo"
-lake test -- --ignored        # Include ignored tests
-lake test -- --fail-fast      # Stop on first failure
-lake test -- -j 4             # Short form for concurrent execution
-lake test -- --jobs 4         # Run up to 4 tests concurrently
-lake test -- --help           # Show help
+lake test                                  # Run fast cadence tests (default)
+lake test -- --cadence pr -j 4             # Run fast + pr cadence tests in parallel
+lake test -- --cadence nightly --list      # Dry-run list fast + pr + nightly tests
+lake test -- --suite stress                # Run a named suite directly
+lake test -- --tag e2e --exclude-tag slow  # Tag-based selection
+lake test -- --filter foo --skip bar       # Substring filter + exclusion (exits 2 if 0 match)
+lake test -- --shard 1/4 -j 4              # Deterministic 1-based CI matrix shard
+lake test -- --junit reports/junit.xml     # Emit JUnit XML report (or --json FILE)
+lake test -- --verify-failure-exit         # Built-in failure-control sentinel (exits 1)
+lake test -- --ignored --jobs 4            # Include @[test_ignore] tests concurrently
+lake test -- --fail-fast                   # Stop scheduling after first failure
+lake test -- --help                        # Show help
 ```
 
-Parallel execution is opt-in. Tests run sequentially by default, and tests enabled via
-`--jobs` should avoid unsynchronized shared mutable state. LeanTest does not yet provide a
-per-test `serial` marker, so suites with serialization constraints should run with `--jobs 1`
-or move those tests into a separate test driver.
+Parallel execution is opt-in via `-j` / `--jobs`. Tests marked `@[test serial]` (or
+`@[test_serial]`) automatically drain sequentially after the parallel phase completes.
 
 CI runs the build and test suite on Ubuntu and macOS. It also exercises ignored tests in
 parallel, checks CLI error handling, validates commit subjects, and checks the diff for
@@ -104,12 +114,14 @@ LeanTest/
 ├── lean-toolchain
 ├── LeanTest.lean           # Main module (re-exports everything)
 ├── LeanTest/
-│   ├── Basic.lean          # Core types
+│   ├── Basic.lean          # Core types (Cadence, ShardSpec, TestConfig, TestSummary)
 │   ├── Assert.lean         # Assertion helpers
-│   ├── Attr.lean           # @[test] attributes
-│   └── Runner.lean         # Test runner
+│   ├── Attr.lean           # Parametric @[test ...] & legacy attributes
+│   ├── Runner.lean         # Cadence/suite/tag/shard runner, serial drain & JUnit/JSON reports
+│   └── Cli.lean            # Built-in LeanTest.runCli driver
 ├── Test/
-│   └── Basic.lean          # Example tests
+│   ├── Basic.lean          # Core tests
+│   └── CadenceAndCli.lean  # Cadence, suite, tag, serial, shard & report tests
 └── TestDriver.lean         # Test driver executable
 ```
 
