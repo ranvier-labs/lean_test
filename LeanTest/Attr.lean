@@ -145,15 +145,13 @@ def getTests (env : Environment) : Array TestEntry := Id.run do
     | some prev => m.insert declName (TestConfig.merge prev cfg)
     | none      => m.insert declName cfg
 
-  for (declName, _) in env.constants.map₁.toList do
-    if let some cfg := testAttr.getParam? env declName then
-      byName := addCfg byName declName cfg
-    if testIgnoreAttr.hasTag env declName then
-      byName := addCfg byName declName { ignore := true }
-    if testShouldErrorAttr.hasTag env declName then
-      byName := addCfg byName declName { shouldError := true }
-    if testSerialAttr.hasTag env declName then
-      byName := addCfg byName declName { serial := true }
+  byName := env.constants.map₁.fold (init := byName) fun m declName _ =>
+    let m := match testAttr.getParam? env declName with
+      | some cfg => addCfg m declName cfg
+      | none     => m
+    let m := if testIgnoreAttr.hasTag env declName then addCfg m declName { ignore := true } else m
+    let m := if testShouldErrorAttr.hasTag env declName then addCfg m declName { shouldError := true } else m
+    if testSerialAttr.hasTag env declName then addCfg m declName { serial := true } else m
 
   let mut tests : Array TestEntry := #[]
   for (declName, cfg) in byName.toList do
